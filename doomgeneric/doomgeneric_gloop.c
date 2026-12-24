@@ -5,14 +5,70 @@
 #include <sys/stat.h>
 #include <sys/mman.h>
 #include <sys/fbinfo.h>
+#include <errno.h>
 #include "doomgeneric.h"
+#include "doomkeys.h"
 
-static uint8_t *fb;    // your mapped framebuffer
-static size_t pitch;   // bytes per scanline
+static uint8_t *fb;
+static size_t pitch;
+static int kbd_fd = -1;
+
+static unsigned char translate(uint8_t code, int extended) {
+    switch (code) {
+        case 0x48:
+            return KEY_UPARROW;
+            
+        case 0x50:
+            return KEY_DOWNARROW;
+        
+        case 0x4b:
+            return KEY_LEFTARROW;
+        
+        case 0x4d:
+            return KEY_RIGHTARROW;
+        
+        case 0x1d:
+            return KEY_FIRE;
+        
+        case 0x38:
+            return KEY_RALT;
+        
+        case 0x1c:
+            return KEY_ENTER;
+    }
+
+    if (extended)
+        return 0;
+
+    switch (code) {
+        case 0x01:
+            return KEY_ESCAPE;
+
+        case 0x39:
+            return KEY_USE;
+
+        case 0x2a:
+        case 0x36:
+            return KEY_RSHIFT;
+        
+        case 0x0f:
+            return KEY_TAB;
+        
+        case 0x15:
+            return 'y';
+        
+        case 0x31:
+            return 'n';
+    }
+
+    if (code >= 0x02 && code <= 0x0A)
+        return '1' + (code - 0x02);
+
+    return 0;
+}
 
 void DG_Init() {
     int fb_fd = open("1:/fb0", O_RDWR);
-    struct stat st;
 
     if (fb_fd < 0) {
         perror("open 1:/fb0");
@@ -20,9 +76,19 @@ void DG_Init() {
         exit(1);
     }
 
+    struct stat st;
+
     if (fstat(fb_fd, &st) != 0) {
         perror("stat 1:/fbo");
 
+        exit(1);
+    }
+
+    kbd_fd = open("1:/kbd", O_RDONLY | O_NONBLOCK);
+
+    if (kbd_fd < 0) {
+        int e = errno;                 // save before anything else changes it
+        printf("open 1:/kbd: fd=%d errno=%d\n", kbd_fd, e);
         exit(1);
     }
 
@@ -69,7 +135,32 @@ void DG_SleepMs(uint32_t ms) {
     nanosleep(&t, NULL);
 }
 
-int DG_GetKey(int *pressed, unsigned char *key) { return 0; }
+int DG_GetKey(int *pressed, unsigned char *key) {
+    static int extended = 0;
+    uint8_t sc;
+
+    while (read(kbd_fd, &sc, 1) == 1) {
+        if (sc == 0xE0) {
+            extended = 1;
+
+            continue;
+        }
+
+        unsigned char k = translate(sc & 0x7F, extended);
+
+        extended = 0;
+
+        if (k) {
+            *pressed = !(sc & 0x80);
+            *key = k;
+
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
 void DG_SetWindowTitle(const char *title) {}
 
 int main(int argc, char **argv) {
