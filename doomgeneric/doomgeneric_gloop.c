@@ -2,6 +2,8 @@
 #include <time.h>
 #include <string.h>
 #include <fcntl.h>
+#include <abi-bits/ioctls.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/mman.h>
 #include <sys/fbinfo.h>
@@ -87,8 +89,10 @@ void DG_Init() {
     kbd_fd = open("1:/kbd", O_RDONLY | O_NONBLOCK);
 
     if (kbd_fd < 0) {
-        int e = errno;                 // save before anything else changes it
+        int e = errno;
+        
         printf("open 1:/kbd: fd=%d errno=%d\n", kbd_fd, e);
+
         exit(1);
     }
 
@@ -114,6 +118,9 @@ void DG_Init() {
     close(info_fd);
 
     pitch = info.pitch;
+
+    if (ioctl(STDOUT_FILENO, KDSETMODE, KD_GRAPHICS) < 0)
+        perror("KDSETMODE");
 }
 
 void DG_DrawFrame() {
@@ -165,5 +172,7 @@ void DG_SetWindowTitle(const char *title) {}
 
 int main(int argc, char **argv) {
     doomgeneric_Create(argc, argv);
-    for (;;) doomgeneric_Tick();
+
+    for (;;)
+        doomgeneric_Tick();
 }
